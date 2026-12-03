@@ -157,6 +157,7 @@ int SearchEngine::qsearch(ThreadData& td, int ply, int alpha, int beta, bool in_
     if (ply > td.seldepth) td.seldepth = ply;
 
     Board& b = td.board;
+    td.pv_length[ply] = ply;
     if (b.is_insufficient_material()) return 0;
     if (b.halfmove >= 100 || b.is_repetition()) return draw_value(td);
     if (ply >= MAX_PLY - 1) return b.evaluate(td.pawn_table);
@@ -294,6 +295,7 @@ int SearchEngine::negamax(ThreadData& td, int depth, int ply, int alpha, int bet
         if (alpha >= beta) return alpha;
     }
 
+    td.pv_length[ply] = ply;
     if (in_chk && depth < MAX_PLY - 1 && ply < td.root_depth * 2) ++depth;
 
     if (depth <= 0) return qsearch(td, ply, alpha, beta, in_chk);
