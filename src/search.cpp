@@ -798,13 +798,16 @@ void SearchEngine::worker_loop(ThreadData& td, int max_depth, bool is_main, bool
                 }
                 long long scale_1024 = 1024;
                 if (d >= 5) {
-                    if (stability == 0) scale_1024 += 256;
-                    else if (stability >= 5 && std::abs(score_drop) <= 12) scale_1024 -= 184;
+                    if (stability == 0) scale_1024 += 240;
+                    else if (stability >= 6 && std::abs(score_drop) <= 10) scale_1024 -= 240;
                     if (score_drop >= 25) scale_1024 += std::min(460, score_drop * 6);
                 }
+                scale_1024 = std::clamp(scale_1024, 650LL, 1650LL);
+                long long eff_soft = (static_cast<long long>(soft_limit_ms_) * scale_1024) / 1024;
                 auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - start_time_).count();
-                if (elapsed * 1024 >= static_cast<long long>(soft_limit_ms_) * scale_1024) {
+                // Stop before starting depth d+1 if >= 70% of effective soft limit is spent
+                if (d >= 4 && elapsed * 100 >= eff_soft * 70) {
                     stop_flag_.store(true, std::memory_order_relaxed);
                     break;
                 }
@@ -831,10 +834,35 @@ void SearchEngine::start_search(const Board& root_board, const SearchLimits& lim
         int my_time = (root_board.stm == WHITE) ? limits.wtime : limits.btime;
         int my_inc  = (root_board.stm == WHITE) ? limits.winc  : limits.binc;
         if (my_time > 0) {
-            int mtg = limits.movestogo > 0 ? limits.movestogo : 28;
-            int alloc = my_time / mtg + (my_inc * 3) / 4;
-            soft_limit_ms_ = std::max(5, std::min(alloc, my_time / 2));
-            hard_limit_ms_ = std::max(10, std::min(alloc * 3, my_time - 20));
+            // Count legal moves at root to avoid wasting clock on forced single moves
+            MoveList root_list;
+            Board tmp_b = root_board;
+            generate_moves<false>(tmp_b, root_list);
+            bool in_chk = tmp_b.in_check();
+            U64 pinned = tmp_b.compute_pinned(tmp_b.stm);
+            int legal_cnt = 0;
+            for (int i = 0; i < root_list.count; ++i) {
+                if (tmp_b.make_move_fast(root_list.moves[i], in_chk, pinned)) {
+                    ++legal_cnt;
+                    tmp_b.unmake_move(root_list.moves[i]);
+                    if (legal_cnt > 1) break;
+                }
+            }
+            if (legal_cnt <= 1) {
+                soft_limit_ms_ = 15;
+                hard_limit_ms_ = std::max(15, std::min(40, my_time - 20));
+            } else {
+                int mtg = limits.movestogo > 0
+                    ? limits.movestogo
+                    : (root_board.game_ply < 10 ? 46 : (root_board.phase >= 14 ? 36 : 26));
+                int alloc = my_time / mtg + (my_inc * 3) / 4;
+                if (root_board.game_ply < 8 && limits.movestogo == 0) {
+                    alloc = (alloc * 3) / 5;
+                }
+                int safe_max = std::max(15, my_time - 25);
+                soft_limit_ms_ = std::max(5, std::min(alloc, safe_max / 3));
+                hard_limit_ms_ = std::max(10, std::min({alloc * 2 + my_inc / 2, (my_time * 2) / 5, safe_max}));
+            }
         }
     }
 
