@@ -176,16 +176,29 @@ struct alignas(64) Board {
         mailbox[to] = p;
     }
 
-    FORCE_INLINE bool is_sq_attacked(int sq, Color by) const {
+    FORCE_INLINE bool is_sq_attacked_occ(int sq, Color by, U64 custom_occ) const {
         if (Attacks::PawnAttacks[~by][sq] & pieces(by, PAWN)) return true;
         if (Attacks::KnightAttacks[sq] & pieces(by, KNIGHT)) return true;
         if (Attacks::KingAttacks[sq] & pieces(by, KING)) return true;
         U64 queens = pieces(by, QUEEN);
         U64 bq = pieces(by, BISHOP) | queens;
-        if ((Attacks::BishopEmpty[sq] & bq) && (Attacks::bishop_attacks(sq, occ) & bq)) return true;
+        if ((Attacks::BishopEmpty[sq] & bq) && (Attacks::bishop_attacks(sq, custom_occ) & bq)) return true;
         U64 rq = pieces(by, ROOK) | queens;
-        if ((Attacks::RookEmpty[sq] & rq) && (Attacks::rook_attacks(sq, occ) & rq)) return true;
+        if ((Attacks::RookEmpty[sq] & rq) && (Attacks::rook_attacks(sq, custom_occ) & rq)) return true;
         return false;
+    }
+
+    FORCE_INLINE bool is_sq_attacked(int sq, Color by) const {
+        return is_sq_attacked_occ(sq, by, occ);
+    }
+
+    FORCE_INLINE U64 attackers_to(int sq, Color by) const {
+        U64 queens = pieces(by, QUEEN);
+        return (Attacks::PawnAttacks[~by][sq] & pieces(by, PAWN)) |
+               (Attacks::KnightAttacks[sq] & pieces(by, KNIGHT)) |
+               (Attacks::KingAttacks[sq] & pieces(by, KING)) |
+               (Attacks::bishop_attacks(sq, occ) & (pieces(by, BISHOP) | queens)) |
+               (Attacks::rook_attacks(sq, occ) & (pieces(by, ROOK) | queens));
     }
 
     FORCE_INLINE bool in_check() const {
@@ -228,6 +241,7 @@ struct alignas(64) Board {
 
     bool make_move(Move m);
     bool make_move_fast(Move m, bool in_chk, U64 pinned);
+    void make_move_legal(Move m);
     void unmake_move(Move m);
     void make_null_move();
     void unmake_null_move();

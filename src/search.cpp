@@ -233,17 +233,21 @@ int SearchEngine::qsearch(ThreadData& td, int ply, int alpha, int beta, bool in_
             if (m == tt_move && !b.see_ge(m, 0)) continue;
         }
 
-        if (!pinned_computed) {
-            pinned = b.compute_pinned(b.stm);
-            pinned_computed = true;
-        }
         if (!ci_computed) {
             b.init_check_info(ci);
             ci_computed = true;
         }
         Piece moved_p = b.mailbox[move_from(m)];
         bool child_chk = b.gives_check(m, ci);
-        if (!b.make_move_fast(m, in_chk, pinned)) continue;
+        if (mp.is_guaranteed_legal()) {
+            b.make_move_legal(m);
+        } else {
+            if (!pinned_computed) {
+                pinned = b.compute_pinned(b.stm);
+                pinned_computed = true;
+            }
+            if (!b.make_move_fast(m, in_chk, pinned)) continue;
+        }
         TT.prefetch(b.key);
         ++legal_moves;
         ss->move = m;
@@ -555,11 +559,15 @@ int SearchEngine::negamax(ThreadData& td, int depth, int ply, int alpha, int bet
             }
         }
 
-        if (!pinned_computed) {
-            pinned = b.compute_pinned(b.stm);
-            pinned_computed = true;
+        if (mp.is_guaranteed_legal()) {
+            b.make_move_legal(m);
+        } else {
+            if (!pinned_computed) {
+                pinned = b.compute_pinned(b.stm);
+                pinned_computed = true;
+            }
+            if (!b.make_move_fast(m, in_chk, pinned)) continue;
         }
-        if (!b.make_move_fast(m, in_chk, pinned)) continue;
         TT.prefetch(b.key);
         ++legal_moves;
         ss->move_count = static_cast<int8_t>(std::min(legal_moves, 127));
@@ -961,11 +969,12 @@ void SearchEngine::start_search(const Board& root_board, const SearchLimits& lim
 U64 SearchEngine::perft(Board& b, int depth) {
     if (depth == 0) return 1ULL;
     MoveList list;
-    generate_moves<false>(b, list);
+    generate_legal_moves<false>(b, list);
+    if (depth == 1) return static_cast<U64>(list.count);
     U64 nodes = 0;
     for (int i = 0; i < list.count; ++i) {
-        if (!b.make_move(list.moves[i])) continue;
-        nodes += (depth == 1) ? 1ULL : perft(b, depth - 1);
+        b.make_move_legal(list.moves[i]);
+        nodes += perft(b, depth - 1);
         b.unmake_move(list.moves[i]);
     }
     return nodes;

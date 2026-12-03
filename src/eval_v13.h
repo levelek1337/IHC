@@ -518,6 +518,13 @@ pawn_done:
         }
         if (!bq) b_att_units = (b_att_units * 2) / 3;
         if (b_att_units >= 3) ADD(F_KATT_QUAD, -std::min(b_att_units * b_att_units, 200) / 8);
+        if constexpr (!TRACE) {
+            if (bq && rank_of(wksq) == 0 && (kf <= 2 || kf >= 5) &&
+                !(wp & Attacks::FileBB[kf] & (Attacks::RANK_2 | Attacks::RANK_3)) &&
+                popcount(wp & kfiles & Attacks::RANK_2) <= 1) {
+                score_s += make_s(-48, 0);
+            }
+        }
     }
     if (wr | wq) {
         int kf = file_of(bksq);
@@ -550,6 +557,13 @@ pawn_done:
         }
         if (!wq) w_att_units = (w_att_units * 2) / 3;
         if (w_att_units >= 3) ADD(F_KATT_QUAD, +std::min(w_att_units * w_att_units, 200) / 8);
+        if constexpr (!TRACE) {
+            if (wq && rank_of(bksq) == 7 && (kf <= 2 || kf >= 5) &&
+                !(bp & Attacks::FileBB[kf] & (Attacks::RANK_7 | Attacks::RANK_6)) &&
+                popcount(bp & kfiles & Attacks::RANK_7) <= 1) {
+                score_s -= make_s(-48, 0);
+            }
+        }
     }
 
     // 6. Space & Development Discipline

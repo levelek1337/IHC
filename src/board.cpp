@@ -213,6 +213,77 @@ bool Board::make_move_fast(Move m, bool in_chk, U64 pinned) {
     return true;
 }
 
+void Board::make_move_legal(Move m) {
+    UndoInfo& u = undo_stack[game_ply];
+    u.key             = key;
+    u.pawn_key        = pawn_key;
+    u.minor_key       = minor_key;
+    u.non_pawn_key[0] = non_pawn_key[0];
+    u.non_pawn_key[1] = non_pawn_key[1];
+    u.psqt_score      = psqt_score;
+    u.phase           = phase;
+    u.castling        = castling;
+    u.ep_sq           = ep_sq;
+    u.halfmove        = halfmove;
+    key_history[game_ply] = key;
+    ++game_ply;
+
+    const int from = move_from(m);
+    const int to   = move_to(m);
+    const MoveFlag flag = move_flag(m);
+    const Color us = stm;
+    const Color them = ~us;
+
+    Piece moved = mailbox[from];
+    Piece captured = mailbox[to];
+    u.captured = captured;
+
+    if (ep_sq != SQ_NONE) {
+        key ^= Zobrist::EnPassant[file_of(ep_sq)];
+        ep_sq = SQ_NONE;
+    }
+
+    halfmove = (type_of(moved) == PAWN || captured != NO_PIECE) ? 0 : (halfmove + 1);
+
+    if (LIKELY(flag == MF_NORMAL)) {
+        if (captured != NO_PIECE) remove_piece(captured, to);
+        move_piece(moved, from, to);
+        if (type_of(moved) == PAWN && ((from ^ to) == 16)) {
+            int ep = (from + to) >> 1;
+            if (Attacks::PawnAttacks[us][ep] & pieces(them, PAWN)) {
+                ep_sq = static_cast<U8>(ep);
+                key ^= Zobrist::EnPassant[file_of(ep_sq)];
+            }
+        }
+    } else if (flag == MF_PROMO) {
+        if (captured != NO_PIECE) remove_piece(captured, to);
+        remove_piece(moved, from);
+        put_piece(make_piece(us, move_promo(m)), to);
+    } else if (flag == MF_ENPASSANT) {
+        int cap_sq = (us == WHITE) ? (to - 8) : (to + 8);
+        u.captured = mailbox[cap_sq];
+        remove_piece(u.captured, cap_sq);
+        move_piece(moved, from, to);
+    } else {
+        move_piece(moved, from, to);
+        if (to == SQ_G1)      move_piece(W_ROOK, SQ_H1, SQ_F1);
+        else if (to == SQ_C1) move_piece(W_ROOK, SQ_A1, SQ_D1);
+        else if (to == SQ_G8) move_piece(B_ROOK, SQ_H8, SQ_F8);
+        else if (to == SQ_C8) move_piece(B_ROOK, SQ_A8, SQ_D8);
+    }
+
+    if (castling) {
+        U8 new_castling = castling & CASTLING_MASK[from] & CASTLING_MASK[to];
+        if (new_castling != castling) {
+            key ^= Zobrist::Castling[castling] ^ Zobrist::Castling[new_castling];
+            castling = new_castling;
+        }
+    }
+
+    stm = them;
+    key ^= Zobrist::Side;
+}
+
 bool Board::make_move(Move m) {
     return make_move_fast(m, true, ~0ULL);
 }

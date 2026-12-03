@@ -42,6 +42,7 @@ struct MovePicker {
     Stage stage;
 
     MoveList list;
+    LegalInfo legal_info;
     Move bad_caps[32];
     int bad_cap_count = 0;
     int bad_cap_idx = 0;
@@ -111,6 +112,9 @@ struct MovePicker {
     }
 
     FORCE_INLINE bool is_bad_capture() const { return stage == STAGE_BAD_CAPS; }
+    FORCE_INLINE bool is_guaranteed_legal() const {
+        return stage == STAGE_GOOD_CAPS || stage == STAGE_QUIETS || stage == STAGE_BAD_CAPS;
+    }
 
     inline Move next() {
         switch (stage) {
@@ -120,7 +124,8 @@ struct MovePicker {
                 return tt_move;
 
             case STAGE_GEN_CAPS: {
-                generate_moves<true>(board, list);
+                if (!legal_info.computed) init_legal_info(board, legal_info);
+                generate_legal_moves<true, false>(board, list, &legal_info);
                 bad_cap_count = 0;
                 list_idx = 0;
                 for (int i = 0; i < list.count; ++i) {
@@ -188,7 +193,8 @@ struct MovePicker {
                     stage = STAGE_BAD_CAPS;
                     return next();
                 }
-                generate_quiets(board, list);
+                if (!legal_info.computed) init_legal_info(board, legal_info);
+                generate_legal_moves<false, true>(board, list, &legal_info);
                 int write = 0;
                 for (int i = 0; i < list.count; ++i) {
                     Move m = list.moves[i];
